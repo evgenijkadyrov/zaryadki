@@ -450,8 +450,8 @@ function toast(text) {
 
 const CAR = '<img src="car.webp" alt="" draggable="false">';
 
-// Машина растёт вместе с картой: 44 пикселя на карте страны, 150 на уровне двора
-const CAR_SIZES = [[8, 44], [11, 54], [13, 66], [15, 88], [17, 118], [19, 150]];
+// Машина растёт вместе с картой: 22 пикселя на карте страны, 60 на уровне двора
+const CAR_SIZES = [[8, 22], [11, 24], [13, 28], [15, 36], [17, 48], [19, 60]];
 function carSize(zoom) {
   const i = CAR_SIZES.findIndex(([z]) => zoom <= z);
   if (i === 0) return CAR_SIZES[0][1];
