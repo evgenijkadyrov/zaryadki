@@ -297,7 +297,7 @@ const PAYMENTS = [
 const play = id => 'https://play.google.com/store/apps/details?id=' + id;
 const command = name => new URL('open.html?app=' + name, location.href).href;
 const APPS = {
-  Malanka: { android: play('by.belorusneft.malankaplus'), ios: 'https://malankaplus.belorusneft.by/', web: true },
+  Malanka: { android: play('by.belorusneft.malankaplus'), ios: 'https://customer.malankabn.by/', web: true },
   Evika: { android: play('by.evika.beltel'), ios: 'https://evika.app/' },
   BatteryFly: { android: play('by.batteryfly.ev_charging'), ios: command('BatteryFly') },
   forEVo: { android: 'https://web.forevo.by/dl/v1/map', ios: 'https://web.forevo.by/dl/v1/map' },
