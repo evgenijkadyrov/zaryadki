@@ -162,17 +162,24 @@ const pinClass = (net, kind, mine) => `pin ${mark(net)[0]} ${kind}${mine ? ' min
 const icon = (s, on) => L.divIcon({ className: pinClass(s.net, s.kind, s.mine) + (on ? ' active' : ''), html: mark(s.net)[1], iconSize: [30, 30] });
 const cluster = L.markerClusterGroup({
   maxClusterRadius: 46, showCoverageOnHover: false,
+  // цвет: все станции одной сети; кольцо: доля быстрых
   iconCreateFunction: c => {
-    const n = c.getChildCount(), d = n < 10 ? 34 : n < 100 ? 40 : 48;
-    return L.divIcon({ className: 'cluster', html: String(n), iconSize: [d, d] });
+    const list = c.getAllChildMarkers().map(m => m.station), n = list.length, d = n < 10 ? 38 : n < 100 ? 44 : 52;
+    const net = list.every(s => s.net === list[0].net) ? mark(list[0].net)[0] : 'mixed';
+    const share = Math.round(list.filter(s => s.kind === 'fast').length / n * 100);
+    return L.divIcon({ className: `cluster ${net}${share ? '' : ' slow'}`, html: `<i style="--share:${share}%"></i><b>${n}</b>`, iconSize: [d, d] });
   },
 }).addTo(map);
 const own = L.layerGroup().addTo(map); // свои точки не прячем в группы
+const extra = L.layerGroup().addTo(map); // открытая станция, которую скрывает фильтр
 
 function setActive(s) {
   if (active) active.marker.setIcon(icon(active, false));
   active = s;
-  if (s) s.marker.setIcon(icon(s, true));
+  extra.clearLayers();
+  if (!s) return;
+  s.marker.setIcon(icon(s, true));
+  if (!matches(s)) extra.addLayer(s.marker);
 }
 
 function plural(n, one, few, many) {
@@ -223,14 +230,58 @@ function openUrl(url) {
   if (inTg) tg.openLink(url); else window.open(url, '_blank', 'noopener');
 }
 
-function distance(s) {
-  if (!me) return '';
-  const km = map.distance(me, [s.lat, s.lon]) / 1000;
-  return km < 1 ? `${Math.round(km * 1000 / 50) * 50} м от вас` : `${km < 10 ? km.toFixed(1).replace('.', ',') : Math.round(km)} км от вас`;
+const meters = (from, s) => map.distance(from, [s.lat, s.lon]);
+function far(m) {
+  const km = m / 1000;
+  return km < 1 ? `${Math.round(m / 50) * 50} м` : `${km < 10 ? km.toFixed(1).replace('.', ',') : Math.round(km)} км`;
 }
+const distance = s => me ? `${far(meters(me, s))} от вас` : '';
 
 const num = n => String(Math.round(n * 10) / 10).replace('.', ',');
 const httpUrl = v => { try { const u = new URL(v); return /^https?:$/.test(u.protocol) ? u.href : null; } catch (e) { return null; } };
+
+// Быстрые для моей машины: CCS2 от 50 кВт, независимо от фильтров
+const FAST_KW = 50;
+const ccs = s => (s.plugs.find(p => p.id === 'ccs2') || { power: 0 }).power;
+const nearestFast = (from, n, skip) => stations
+  .filter(s => s !== skip && ccs(s) >= FAST_KW)
+  .map(s => ({ s, m: meters(from, s) }))
+  .sort((a, b) => a.m - b.m).slice(0, n);
+const address = t => t['addr:full'] || [t['addr:city'], t['addr:street'], t['addr:housenumber']].filter(Boolean).join(', ');
+const route = s => openUrl(`https://yandex.ru/maps/?rtext=~${s.lat},${s.lon}&rtt=auto`);
+const ARROW = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 4 4 11l7 2 2 7z"/></svg>';
+
+const stationRows = list => el('ul', { className: 'near' }, ...list.map(({ s, m }) => el('li', {},
+  el('button', { className: 'go', type: 'button', onclick: () => reveal(s) },
+    el('span', { className: pinClass(s.net, 'fast', s.mine), innerHTML: mark(s.net)[1] }),
+    el('span', { className: 'what' },
+      el('b', { textContent: `${far(m)} · ${num(ccs(s))} кВт` }),
+      el('small', { textContent: [s.net, address(s.t)].filter(Boolean).join(', ') }))),
+  el('button', { className: 'way', type: 'button', ariaLabel: `Маршрут: ${s.net}, ${far(m)}`, innerHTML: ARROW, onclick: () => route(s) }))));
+
+// Показать станцию из списка, даже если она в группе или скрыта фильтром
+function reveal(s) {
+  map.setView([s.lat, s.lon], Math.max(map.getZoom(), 15), { animate: false });
+  showStation(s);
+  if (cluster.hasLayer(s.marker) && cluster.getVisibleParent(s.marker) !== s.marker) cluster.zoomToShowLayer(s.marker, () => aboveSheet([s.lat, s.lon]));
+}
+
+const aboveSheet = point => map.panInside(point, { paddingTopLeft: [40, 90], paddingBottomRight: [70, $('sheet').offsetHeight + 40] });
+
+function showNearest() {
+  if (!stations.length) return;
+  toast('Определяю, где вы…');
+  locate(() => {
+    $('toast').hidden = true;
+    setActive(null);
+    const list = nearestFast(me, 5);
+    openSheet(
+      el('h2', { id: 'sheet-title', textContent: 'Ближайшие быстрые' }),
+      el('p', { className: 'sub', textContent: 'CCS2 от 50 кВт, все сети. Расстояние по прямой, занятость неизвестна' }),
+      stationRows(list));
+    map.fitBounds([me, ...list.map(({ s }) => [s.lat, s.lon])], { paddingTopLeft: [40, 80], paddingBottomRight: [40, $('sheet').offsetHeight + 30], maxZoom: 15 });
+  });
+}
 
 // дневная цена быстрой зарядки, evrace.by/operators на 24.12.2026
 const TARIFFS = { Malanka: '0,73', Evika: '0,72', forEVo: '0,73', BatteryFly: '0,65', Zaryadka: '0,73' };
@@ -242,15 +293,15 @@ const PAYMENTS = [
 ];
 
 // Страницы сетей: установленное приложение открывается сразу (forEVo, на iPhone ещё Evika) или кнопкой «Открыть» в магазине.
-// Приложения Malanka в App Store нет, на iPhone работает её веб-версия.
+// У остальных прямых ссылок нет: на iPhone open.html запускает команду с именем сети из приложения «Команды».
 const play = id => 'https://play.google.com/store/apps/details?id=' + id;
-const appStore = id => 'https://apps.apple.com/app/id' + id;
+const command = name => new URL('open.html?app=' + name, location.href).href;
 const APPS = {
-  Malanka: { android: play('by.belorusneft.malankaplus'), ios: 'https://malankaplus.belorusneft.by/' },
+  Malanka: { android: play('by.belorusneft.malankaplus'), ios: command('Malanka') },
   Evika: { android: play('by.evika.beltel'), ios: 'https://evika.app/' },
-  BatteryFly: { android: play('by.batteryfly.ev_charging'), ios: appStore('6477299707') },
+  BatteryFly: { android: play('by.batteryfly.ev_charging'), ios: command('BatteryFly') },
   forEVo: { android: 'https://web.forevo.by/dl/v1/map', ios: 'https://web.forevo.by/dl/v1/map' },
-  Zaryadka: { android: play('by.zaryadka.main'), ios: appStore('6479671415') },
+  Zaryadka: { android: play('by.zaryadka.main'), ios: command('Zaryadka') },
 };
 const onApple = inTg && /ios|macos/.test(tg.platform) || /iPhone|iPad|Macintosh/.test(navigator.userAgent);
 
@@ -280,7 +331,7 @@ function showStation(s) {
   setActive(s);
   const t = s.t;
   const title = s.net === NO_NETWORK ? (t.name || 'Зарядная станция') : s.net;
-  const addr = t['addr:full'] || [t['addr:city'], t['addr:street'], t['addr:housenumber']].filter(Boolean).join(', ');
+  const addr = address(t);
   const sub = [t.name !== title && t.name, t.ref && t.ref !== t.name && t.ref, distance(s)].filter(Boolean).join(' · ');
   const nodes = [el('h2', { id: 'sheet-title', textContent: title })];
   if (sub) nodes.push(el('p', { className: 'sub', textContent: sub }));
@@ -296,9 +347,14 @@ function showStation(s) {
   }
 
   nodes.push(el('button', { className: 'primary', textContent: 'Маршрут в Яндекс Картах',
-    onclick: () => openUrl(`https://yandex.ru/maps/?rtext=~${s.lat},${s.lon}&rtt=auto`) }));
+    onclick: () => route(s) }));
   const app = APPS[s.net];
   if (app) nodes.push(el('button', { className: 'second', textContent: `Приложение ${s.net}`, onclick: () => openUrl(app[onApple ? 'ios' : 'android']) }));
+
+  // точка ближе 30 метров скорее всего та же самая
+  const spare = nearestFast([s.lat, s.lon], 8, s).filter(({ m }) => m > 30 && m < 30000).slice(0, 3);
+  nodes.push(el('h3', { textContent: 'Запасные рядом' }), spare.length ? stationRows(spare)
+    : el('p', { className: 'note', textContent: 'В радиусе 30 км нет других станций CCS2 от 50 кВт.' }));
 
   const facts = [];
   const add = (k, v) => v && facts.push(el('dt', { textContent: k }), el('dd', {}, v));
@@ -341,7 +397,7 @@ function showStation(s) {
   if (/^(node|way|relation)\/\d+$/.test(id || '')) nodes.push(el('button', { className: 'plain', textContent: 'Исправить в OpenStreetMap',
     onclick: () => openUrl('https://www.openstreetmap.org/' + id) }));
   openSheet(...nodes);
-  map.panInside([s.lat, s.lon], { paddingTopLeft: [40, 90], paddingBottomRight: [70, $('sheet').offsetHeight + 40] });
+  aboveSheet([s.lat, s.lon]);
 }
 
 function chip(label, count, pressed, onclick) {
@@ -376,7 +432,8 @@ function showFilters() {
       ...mainNets.filter(n => MARKS[n]).map(n => legend(pinClass(n, 'fast'), mark(n)[1], n)),
       legend('other fast', BOLT, 'Другие сети'),
       legend('other fast', '', 'Залита: быстрая зарядка'), legend('other slow', '', 'Белая: медленная'),
-      legend('other unknown', '', 'Пунктир: нет данных'), legend('other slow mine', '', 'Квадрат: ваша точка')),
+      legend('other unknown', '', 'Пунктир: нет данных'), legend('other slow mine', '', 'Квадрат: ваша точка'),
+      el('div', {}, el('span', { className: 'cluster mixed', innerHTML: '<i style="--share:60%"></i><b>5</b>' }), 'Группа: кольцо показывает долю быстрых, цвет есть у групп одной сети')),
     el('button', { className: 'plain', textContent: 'Сбросить фильтры', onclick: () => { filter = fresh(); redraw(); } }),
   );
 }
@@ -407,19 +464,19 @@ map.on('zoomanim', e => fitCar(e.zoom));
 map.on('zoom zoomend', () => fitCar(map.getZoom()));
 fitCar(map.getZoom());
 
-function gotLocation(lat, lon) {
+function gotLocation(lat, lon, done) {
   me = [lat, lon];
   if (meMarker) meMarker.setLatLng(me);
   else meMarker = L.marker(me, { icon: L.divIcon({ className: 'me', html: CAR, iconSize: [0, 0] }), interactive: false, zIndexOffset: 1000 }).addTo(map);
-  map.setView(me, Math.max(map.getZoom(), 13));
+  if (done) done(); else map.setView(me, Math.max(map.getZoom(), 13));
 }
 
-function locate() {
+function locate(done) {
   const lm = inTg && tg.isVersionAtLeast('8.0') && tg.LocationManager;
   const browser = () => {
     if (!navigator.geolocation) return toast('Местоположение на этом устройстве недоступно.');
     navigator.geolocation.getCurrentPosition(
-      p => gotLocation(p.coords.latitude, p.coords.longitude),
+      p => gotLocation(p.coords.latitude, p.coords.longitude, done),
       () => toast('Не удалось определить местоположение. Разрешите доступ в настройках.'),
       { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 });
   };
@@ -428,7 +485,7 @@ function locate() {
     if (!lm.isLocationAvailable) return browser();
     // настройки можно открыть только прямо по нажатию
     if (lm.isAccessRequested && !lm.isAccessGranted) return lm.openSettings();
-    lm.getLocation(d => d ? gotLocation(d.latitude, d.longitude) : toast('Доступ к местоположению не разрешён. Нажмите кнопку ещё раз, чтобы открыть настройки.'));
+    lm.getLocation(d => d ? gotLocation(d.latitude, d.longitude, done) : toast('Доступ к местоположению не разрешён. Нажмите кнопку ещё раз, чтобы открыть настройки.'));
   };
   if (lm.isInited) ask(); else lm.init(ask);
 }
@@ -456,7 +513,8 @@ async function start() {
     return b;
   }));
   $('btn-filter').onclick = showFilters;
-  $('btn-locate').onclick = locate;
+  $('btn-locate').onclick = () => locate();
+  $('btn-near').onclick = showNearest;
   $('sheet-close').onclick = closeSheet;
   map.on('click', closeSheet);
 
@@ -476,6 +534,7 @@ async function start() {
   for (const s of stations) {
     s.kind = offer(s).kind;
     s.marker = L.marker([s.lat, s.lon], { icon: icon(s, false), title: s.net });
+    s.marker.station = s;
     s.marker.on('click', () => showStation(s));
   }
   render();

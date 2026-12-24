@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Открыть приложение</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="data:,">
+<style>
+:root{color-scheme:light dark}
+body{margin:0 auto;max-width:460px;padding:32px 20px;font:17px/1.45 system-ui,-apple-system,sans-serif}
+h1{margin:0 0 18px;font-size:24px}
+a.main{display:block;padding:15px;border-radius:12px;background:#1677d2;color:#fff;font-weight:600;text-align:center;text-decoration:none}
+a.other{display:block;padding:15px;text-align:center}
+ol{padding-left:22px}
+</style>
+</head>
+<body>
+<h1 id="title">Открыть приложение</h1>
+<a class="main" id="run" href="./">Открыть</a>
+<a class="other" id="other" href="./"></a>
+<div id="help">
+<p>Не открывается? Один раз создайте команду:</p>
+<ol>
+<li>Откройте «Команды» и нажмите «+».</li>
+<li>Добавьте действие «Открыть приложение».</li>
+<li>Выберите в нём <b class="name"></b>.</li>
+<li>Назовите команду <b class="name"></b> и сохраните.</li>
+</ol>
+</div>
+<script>
+const APPS = {
+  Malanka: ['Веб-версия Malanka', 'https://malankaplus.belorusneft.by/'],
+  BatteryFly: ['BatteryFly в App Store', 'https://apps.apple.com/app/id6477299707'],
+  Zaryadka: ['Zaryadka в App Store', 'https://apps.apple.com/app/id6479671415'],
+};
+const name = new URLSearchParams(location.search).get('app');
+if (Object.hasOwn(APPS, name)) {
+  const run = 'shortcuts://run-shortcut?name=' + encodeURIComponent(name);
+  document.getElementById('title').textContent = name;
+  document.getElementById('run').href = run;
+  document.getElementById('run').textContent = 'Открыть ' + name;
+  document.getElementById('other').textContent = APPS[name][0];
+  document.getElementById('other').href = APPS[name][1];
+  document.querySelectorAll('.name').forEach(n => { n.textContent = name; });
+  addEventListener('load', () => setTimeout(() => { location.href = run; }, 100));
+} else {
+  document.getElementById('run').textContent = 'На карту';
+  document.getElementById('help').hidden = true;
+}
+</script>
+</body>
+</html>

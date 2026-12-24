@@ -7,7 +7,7 @@
 <meta name="robots" content="noindex">
 <link rel="icon" href="data:,">
 <script defer src="https://telegram.org/js/telegram-web-app.js"></script>
-<link rel="stylesheet" href="lib.css?v=6">
+<link rel="stylesheet" href="lib.css?v=7">
 <style>:root{
   --bg:var(--tg-theme-bg-color,#fff);--text:var(--tg-theme-text-color,#14181c);
   --hint:var(--tg-theme-hint-color,#6b7580);--soft:var(--tg-theme-secondary-bg-color,#eef1f4);
@@ -41,7 +41,9 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 #side{position:absolute;z-index:500;right:12px;bottom:calc(var(--bottom) + 34px);display:grid;gap:10px}
 .round{position:relative;width:48px;height:48px;border-radius:50%;background:var(--bg);box-shadow:var(--shadow);display:grid;place-items:center}
 #badge{position:absolute;top:-3px;right:-3px;min-width:20px;height:20px;border-radius:10px;background:var(--btn);color:var(--btn-text);font-size:12px;line-height:20px;text-align:center}
-#count{position:absolute;z-index:500;left:12px;bottom:calc(var(--bottom) + 34px);padding:6px 12px;border-radius:16px;background:var(--bg);box-shadow:var(--shadow);font-size:14px;font-variant-numeric:tabular-nums}
+#btn-near{position:absolute;z-index:500;left:12px;bottom:calc(var(--bottom) + 34px);display:flex;align-items:center;gap:8px;min-height:52px;padding:0 20px 0 15px;border-radius:26px;background:var(--btn);color:var(--btn-text);font-weight:600;box-shadow:var(--shadow)}
+#btn-near svg{fill:currentColor;stroke:none}
+#count{position:absolute;z-index:500;left:12px;bottom:calc(var(--bottom) + 96px);padding:6px 12px;border-radius:16px;background:var(--bg);box-shadow:var(--shadow);font-size:14px;font-variant-numeric:tabular-nums}
 #toast{position:absolute;z-index:900;left:12px;right:12px;bottom:calc(var(--bottom) + 100px);margin:auto;max-width:420px;padding:12px 16px;border-radius:12px;background:var(--text);color:var(--bg)}
 
 #sheet{position:absolute;z-index:800;left:0;right:0;bottom:0;max-width:520px;max-height:72%;margin:auto;overflow:auto;overscroll-behavior:contain;padding:18px 18px calc(var(--bottom) + 18px);border-radius:18px 18px 0 0;background:var(--bg);box-shadow:0 -4px 24px rgba(0,0,0,.2)}
@@ -54,6 +56,14 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 .plugs b{flex:1;font-weight:600}
 .plugs span{color:var(--hint);font-variant-numeric:tabular-nums}
 .note{margin:14px 0 0;padding:11px 13px;border-radius:10px;background:var(--soft);font-size:15px}
+.near{list-style:none;margin:10px 0 0;padding:0}
+.near li{display:flex;align-items:center;gap:8px;border-top:1px solid color-mix(in srgb,var(--hint) 28%,transparent)}
+.near .go{flex:1;min-width:0;display:flex;align-items:center;gap:12px;min-height:60px;padding:8px 0;background:none;text-align:left}
+.near .pin{flex:none;width:30px;height:30px}
+.near .what{min-width:0;display:grid}
+.near b{font-weight:600;font-variant-numeric:tabular-nums}
+.near small{color:var(--hint);font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.near .way{flex:none;width:46px;height:46px;border-radius:50%;background:var(--soft);color:var(--link);display:grid;place-items:center}
 .facts{margin:14px 0 0;display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font-size:15px}
 .facts dt{color:var(--hint)}.facts dd{margin:0;overflow-wrap:anywhere}
 a{color:var(--link)}
@@ -73,7 +83,12 @@ a{color:var(--link)}
 .pin.mine{border-radius:8px}
 .pin.active{outline:4px solid var(--btn)}
 .legend .pin{width:26px;height:26px;flex:none}
-.cluster{display:grid;place-items:center;border-radius:50%;background:#1d2630;color:#fff;border:2px solid #fff;font-weight:600;font-size:14px;box-shadow:0 1px 5px rgba(0,0,0,.4);font-variant-numeric:tabular-nums}
+.cluster{--net:#1d2630;display:grid;place-items:center;border-radius:50%;background:#fff;color:#fff;font-size:14px;box-shadow:0 1px 5px rgba(0,0,0,.4);font-variant-numeric:tabular-nums}
+.cluster.malanka{--net:#0b7a43}.cluster.evika{--net:#0b63b8}.cluster.batteryfly{--net:#c2410c}.cluster.forevo{--net:#7c3aed}.cluster.zaryadka{--net:#be185d}
+.cluster i{position:absolute;inset:1px;border-radius:50%;background:conic-gradient(var(--net) var(--share),#cfd5db 0)}
+.cluster b{position:absolute;inset:5px;display:grid;place-items:center;border-radius:50%;background:var(--net);border:2px solid #fff;font-weight:600}
+.cluster.slow b{background:#fff;color:var(--net)}
+.legend .cluster{position:relative;width:34px;height:34px;flex:none;margin-left:-4px}
 .me::before,.me img{position:absolute;left:0;top:0;transform:translate(-50%,-50%);transition:width .25s}
 .me::before{content:"";width:calc(var(--car)*1.12);aspect-ratio:1.9;margin-top:calc(var(--car)*.2);border-radius:50%;background:radial-gradient(closest-side,rgba(22,119,210,.5),rgba(22,119,210,.28) 70%,transparent)}
 .me img{width:var(--car)!important;max-width:none!important;height:auto}
@@ -98,6 +113,10 @@ a{color:var(--link)}
   </button>
 </div>
 
+<button id="btn-near">
+  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 5 13.5h5L9.5 22 19 9.5h-5.5z"/></svg>
+  Ближайшие быстрые
+</button>
 <div id="count" aria-live="polite"></div>
 <div id="toast" role="status" hidden></div>
 
@@ -106,7 +125,7 @@ a{color:var(--link)}
   <div id="sheet-body"></div>
 </section>
 
-<script defer src="lib.js?v=6"></script>
-<script defer src="app.js?v=6"></script>
+<script defer src="lib.js?v=7"></script>
+<script defer src="app.js?v=7"></script>
 </body>
 </html>
