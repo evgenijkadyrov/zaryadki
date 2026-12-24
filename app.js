@@ -13,15 +13,15 @@ const el = (tag, props = {}, ...kids) => {
 
 const PLUGS = [
   ['ccs2', 'CCS2', ['type2_combo'], true],
-  ['gbt', 'GB/T', ['gb_dc', 'gb_ac', 'gbt'], true],
   ['type2', 'Type 2', ['type2', 'type2_cable'], false],
+  ['gbt', 'GB/T', ['gb_dc', 'gb_ac', 'gbt'], true],
   ['chademo', 'CHAdeMO', ['chademo'], true],
   ['ccs1', 'CCS1', ['type1_combo'], true],
   ['type1', 'Type 1', ['type1'], false],
   ['nacs', 'NACS', ['nacs'], false],
   ['schuko', 'Бытовая розетка', ['schuko'], false],
 ];
-const FILTER_PLUGS = ['ccs2', 'gbt', 'type2', 'chademo'];
+const CAR_PLUGS = ['ccs2', 'type2']; // разъёмы моей машины: включены сразу, остальные лежат в фильтрах
 const plugName = id => PLUGS.find(p => p[0] === id)[1];
 
 const NETWORKS = [
@@ -60,15 +60,15 @@ function kw(v) {
 function plugs(t) {
   const out = [];
   for (const [id, , keys, dc] of PLUGS) {
-    let found = false, qty = 0, power = 0;
+    let found = false, fast = false, qty = 0, power = 0;
     for (const k of keys) {
       const v = t['socket:' + k];
       const p = kw(t['socket:' + k + ':output']);
-      if ((v && v !== 'no' && v !== '0') || p) found = true;
+      if ((v && v !== 'no' && v !== '0') || p) { found = true; fast = fast || (dc && k !== 'gb_ac'); }
       qty += parseInt(v, 10) || 0;
       power = Math.max(power, p);
     }
-    if (found) out.push({ id, qty, power, dc });
+    if (found) out.push({ id, qty, power, dc: fast });
   }
   return out;
 }
@@ -84,15 +84,24 @@ function station(f, mine) {
   if (!g || g.type !== 'Point' || !forCars(t)) return null;
   const pl = plugs(t);
   const power = Math.max(kw(t['charging_station:output']), ...pl.map(p => p.power), 0);
-  // GB/T без уточнения бывает и медленным, поэтому известная мощность важнее типа разъёма
-  const kind = power ? (power >= 43 ? 'fast' : 'slow') : !pl.length ? 'unknown' : pl.some(p => p.dc) ? 'fast' : 'slow';
-  return { lat: g.coordinates[1], lon: g.coordinates[0], t, mine, net: network(t), plugs: pl, power, kind };
+  return { lat: g.coordinates[1], lon: g.coordinates[0], t, mine, net: network(t), plugs: pl, power };
+}
+
+// Что станция даёт через выбранные разъёмы: мощность GB/T не важна, если нужен CCS2
+function offer(s) {
+  const fit = filter.plugs.length ? s.plugs.filter(p => filter.plugs.includes(p.id)) : s.plugs;
+  const list = fit.length ? fit : s.plugs;
+  const power = Math.max(0, ...list.map(p => p.power)) || (s.plugs.some(p => p.power) ? 0 : s.power);
+  const dc = list.filter(p => p.dc);
+  const kind = !list.length ? (power ? (power >= 43 ? 'fast' : 'slow') : 'unknown')
+    : dc.some(p => !(p.power || power) || (p.power || power) >= 43) ? 'fast' : 'slow';
+  return { power, kind };
 }
 
 /* ---------- состояние ---------- */
 
-const KEY = 'zaryadki-filter-v1';
-const fresh = () => ({ plugs: [], nets: [], power: 0, unknown: true });
+const KEY = 'zaryadki-filter-v2';
+const fresh = () => ({ plugs: [...CAR_PLUGS], nets: [], power: 0, unknown: true });
 let filter = fresh();
 try { Object.assign(filter, JSON.parse(localStorage.getItem(KEY)) || {}); } catch (e) { /* первый запуск */ }
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(filter)); } catch (e) { /* хранилище закрыто */ } };
@@ -107,8 +116,9 @@ function matches(s) {
     else if (!s.plugs.some(p => filter.plugs.includes(p.id))) return false;
   }
   if (filter.power) {
-    if (!s.power) { if (!filter.unknown) return false; }
-    else if (s.power < filter.power) return false;
+    const { power } = offer(s);
+    if (!power) { if (!filter.unknown) return false; }
+    else if (power < filter.power) return false;
   }
   return true;
 }
@@ -145,7 +155,11 @@ async function drawBase() {
 }
 
 const BOLT = '<svg viewBox="0 0 24 24"><path d="M13 2 5 13.5h5L9.5 22 19 9.5h-5.5z"/></svg>';
-const icon = (s, on) => L.divIcon({ className: `pin ${s.kind}${s.mine ? ' mine' : ''}${on ? ' active' : ''}`, html: BOLT, iconSize: [30, 30] });
+// Цвет и буква говорят о сети, заливка о скорости
+const MARKS = { Malanka: ['malanka', 'M'], Evika: ['evika', 'E'], BatteryFly: ['batteryfly', 'B'], forEVo: ['forevo', 'F'], Zaryadka: ['zaryadka', 'Z'] };
+const mark = net => MARKS[net] || ['other', BOLT];
+const pinClass = (net, kind, mine) => `pin ${mark(net)[0]} ${kind}${mine ? ' mine' : ''}`;
+const icon = (s, on) => L.divIcon({ className: pinClass(s.net, s.kind, s.mine) + (on ? ' active' : ''), html: mark(s.net)[1], iconSize: [30, 30] });
 const cluster = L.markerClusterGroup({
   maxClusterRadius: 46, showCoverageOnHover: false,
   iconCreateFunction: c => {
@@ -167,17 +181,21 @@ function plural(n, one, few, many) {
 }
 
 function render() {
+  for (const s of stations) {
+    const { kind } = offer(s);
+    if (kind !== s.kind) { s.kind = kind; s.marker.setIcon(icon(s, s === active)); }
+  }
   const list = stations.filter(matches);
   cluster.clearLayers();
   own.clearLayers();
   cluster.addLayers(list.filter(s => !s.mine).map(s => s.marker));
   list.filter(s => s.mine).forEach(s => own.addLayer(s.marker));
   // станции, которые прошли фильтр только потому, что данных о них нет, считаем отдельно
-  const vague = list.filter(s => (filter.plugs.length && !s.plugs.length) || (filter.power && !s.power)).length;
+  const vague = list.filter(s => (filter.plugs.length && !s.plugs.length) || (filter.power && !offer(s).power)).length;
   const sure = list.length - vague;
   $('count').textContent = !list.length ? 'Ничего не найдено'
     : `${sure} ${plural(sure, 'станция', 'станции', 'станций')}` + (vague ? ` и ${vague} без данных` : '');
-  const n = (filter.nets.length ? 1 : 0) + (filter.power ? 1 : 0) + (filter.unknown ? 0 : 1);
+  const n = (filter.nets.length ? 1 : 0) + (filter.power ? 1 : 0) + (filter.unknown ? 0 : 1) + (filter.plugs.some(p => !CAR_PLUGS.includes(p)) ? 1 : 0);
   $('badge').hidden = !n;
   $('badge').textContent = n;
   for (const b of $('sockets').children) b.setAttribute('aria-pressed', filter.plugs.includes(b.dataset.id));
@@ -223,6 +241,19 @@ const PAYMENTS = [
   [['payment:cash'], 'наличные'],
 ];
 
+// Страницы сетей: установленное приложение открывается сразу (forEVo) или кнопкой «Открыть» в магазине.
+// Приложения Malanka в App Store нет, на iPhone работает её веб-версия.
+const play = id => 'https://play.google.com/store/apps/details?id=' + id;
+const appStore = id => 'https://apps.apple.com/app/id' + id;
+const APPS = {
+  Malanka: { android: play('by.belorusneft.malankaplus'), ios: 'https://malankaplus.belorusneft.by/' },
+  Evika: { android: play('by.evika.beltel'), ios: appStore('6741567456') },
+  BatteryFly: { android: play('by.batteryfly.ev_charging'), ios: appStore('6477299707') },
+  forEVo: { android: 'https://web.forevo.by/dl/v1/map', ios: 'https://web.forevo.by/dl/v1/map' },
+  Zaryadka: { android: play('by.zaryadka.main'), ios: appStore('6479671415') },
+};
+const onApple = inTg && /ios|macos/.test(tg.platform) || /iPhone|iPad|Macintosh/.test(navigator.userAgent);
+
 function hours(v) {
   if (!v) return '';
   if (v === '24/7') return 'Круглосуточно';
@@ -266,6 +297,8 @@ function showStation(s) {
 
   nodes.push(el('button', { className: 'primary', textContent: 'Маршрут в Яндекс Картах',
     onclick: () => openUrl(`https://yandex.ru/maps/?rtext=~${s.lat},${s.lon}&rtt=auto`) }));
+  const app = APPS[s.net];
+  if (app) nodes.push(el('button', { className: 'second', textContent: `Приложение ${s.net}`, onclick: () => openUrl(app[onApple ? 'ios' : 'android']) }));
 
   const facts = [];
   const add = (k, v) => v && facts.push(el('dt', { textContent: k }), el('dd', {}, v));
@@ -325,9 +358,13 @@ function showFilters() {
   stations.forEach(s => { const g = netGroup(s); counts[g] = (counts[g] || 0) + 1; });
   const nets = [...mainNets, OTHER, NO_NETWORK].filter(n => counts[n]);
   const check = el('input', { type: 'checkbox', checked: filter.unknown, onchange: () => { filter.unknown = check.checked; redraw(); } });
-  const legend = (kind, text) => el('div', {}, el('span', { className: 'pin ' + kind, innerHTML: BOLT }), text);
+  const legend = (cls, html, text) => el('div', {}, el('span', { className: 'pin ' + cls, innerHTML: html }), text);
+  const plugCount = id => stations.filter(s => s.plugs.some(p => p.id === id)).length;
   openSheet(
     el('h2', { id: 'sheet-title', textContent: 'Фильтры' }),
+    el('h3', { textContent: 'Разъём' }),
+    el('div', { className: 'chips' }, ...PLUGS.filter(([id]) => plugCount(id)).map(([id, l]) =>
+      chip(l, plugCount(id), filter.plugs.includes(id), () => { filter.plugs = toggle(filter.plugs, id); redraw(); }))),
     el('h3', { textContent: 'Сеть' }),
     el('div', { className: 'chips' }, ...nets.map(n => chip(n, counts[n], filter.nets.includes(n), () => { filter.nets = toggle(filter.nets, n); redraw(); }))),
     el('h3', { textContent: 'Мощность' }),
@@ -335,7 +372,11 @@ function showFilters() {
       chip(l, null, filter.power === v, () => { filter.power = v; redraw(); }))),
     el('label', { className: 'check' }, check, 'Показывать станции, где разъём или мощность не указаны'),
     el('h3', { textContent: 'Обозначения' }),
-    el('div', { className: 'legend' }, legend('fast', 'Быстрая зарядка'), legend('slow', 'Медленная зарядка'), legend('unknown', 'Нет данных'), legend('slow mine', 'Квадрат: добавлена вами')),
+    el('div', { className: 'legend' },
+      ...mainNets.filter(n => MARKS[n]).map(n => legend(pinClass(n, 'fast'), mark(n)[1], n)),
+      legend('other fast', BOLT, 'Другие сети'),
+      legend('other fast', '', 'Залита: быстрая зарядка'), legend('other slow', '', 'Белая: медленная'),
+      legend('other unknown', '', 'Пунктир: нет данных'), legend('other slow mine', '', 'Квадрат: ваша точка')),
     el('button', { className: 'plain', textContent: 'Сбросить фильтры', onclick: () => { filter = fresh(); redraw(); } }),
   );
 }
@@ -350,10 +391,12 @@ function toast(text) {
   toastTimer = setTimeout(() => { $('toast').hidden = true; }, 4500);
 }
 
+const CAR = '<svg viewBox="0 0 24 24"><path d="M2 16.2v-3.4c0-.9.6-1.6 1.5-1.8l2.6-.6 2.3-3.1c.5-.7 1.3-1.1 2.2-1.1h3.6c.8 0 1.6.4 2.1 1l2.7 3.2 1.6.4c.9.2 1.4 1 1.4 1.8v3.6c0 .6-.4 1-1 1h-.9a2.6 2.6 0 0 1-5.2 0H9.1a2.6 2.6 0 0 1-5.2 0H3a1 1 0 0 1-1-1z"/><path class="glass" d="M8.2 10.3 9.8 8.200c.2-.3.500-.4.8-.4h1v2.500zM13 7.800h1.200c.3 0 .6.1.8.4l1.800 2.100H13z"/><circle class="glass" cx="6.500" cy="17.200" r="1.100"/><circle class="glass" cx="17.500" cy="17.200" r="1.100"/></svg>';
+
 function gotLocation(lat, lon) {
   me = [lat, lon];
   if (meMarker) meMarker.setLatLng(me);
-  else meMarker = L.marker(me, { icon: L.divIcon({ className: 'me', iconSize: [20, 20] }), interactive: false, zIndexOffset: 1000 }).addTo(map);
+  else meMarker = L.marker(me, { icon: L.divIcon({ className: 'me', html: CAR, iconSize: [46, 46] }), interactive: false, zIndexOffset: 1000 }).addTo(map);
   map.setView(me, Math.max(map.getZoom(), 13));
 }
 
@@ -393,7 +436,7 @@ async function start() {
     if (tg.isVersionAtLeast('7.7')) tg.disableVerticalSwipes();
     if (tg.isVersionAtLeast('6.1')) tg.BackButton.onClick(closeSheet);
   }
-  $('sockets').append(...FILTER_PLUGS.map(id => {
+  $('sockets').append(...CAR_PLUGS.map(id => {
     const b = chip(plugName(id), null, false, () => { filter.plugs = toggle(filter.plugs, id); render(); });
     b.dataset.id = id;
     return b;
@@ -414,9 +457,10 @@ async function start() {
   const top = NETWORKS.map(n => n[0]).filter((n, i, a) => a.indexOf(n) === i && counts[n]);
   mainNets = top.sort((a, b) => counts[b] - counts[a]);
   filter.nets = filter.nets.filter(n => mainNets.includes(n) || n === OTHER || n === NO_NETWORK);
-  filter.plugs = filter.plugs.filter(p => FILTER_PLUGS.includes(p));
+  filter.plugs = filter.plugs.filter(id => PLUGS.some(p => p[0] === id));
 
   for (const s of stations) {
+    s.kind = offer(s).kind;
     s.marker = L.marker([s.lat, s.lon], { icon: icon(s, false), title: s.net });
     s.marker.on('click', () => showStation(s));
   }

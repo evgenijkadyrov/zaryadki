@@ -7,13 +7,12 @@
 <meta name="robots" content="noindex">
 <link rel="icon" href="data:,">
 <script defer src="https://telegram.org/js/telegram-web-app.js"></script>
-<link rel="stylesheet" href="lib.css?v=3">
+<link rel="stylesheet" href="lib.css?v=4">
 <style>:root{
   --bg:var(--tg-theme-bg-color,#fff);--text:var(--tg-theme-text-color,#14181c);
   --hint:var(--tg-theme-hint-color,#6b7580);--soft:var(--tg-theme-secondary-bg-color,#eef1f4);
   --btn:var(--tg-theme-button-color,#1677d2);--btn-text:var(--tg-theme-button-text-color,#fff);
   --link:var(--tg-theme-link-color,#1677d2);
-  --fast:#0b8a5b;--slow:#2f6fd0;--unknown:#6b7580;
   --shadow:0 1px 2px rgba(0,0,0,.18),0 4px 14px rgba(0,0,0,.14);
   --top:calc(env(safe-area-inset-top,0px) + var(--tg-content-safe-area-inset-top,0px));
   --bottom:max(env(safe-area-inset-bottom,0px),var(--tg-safe-area-inset-bottom,0px));
@@ -59,21 +58,24 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 .facts dt{color:var(--hint)}.facts dd{margin:0;overflow-wrap:anywhere}
 a{color:var(--link)}
 .primary{display:block;width:100%;min-height:50px;margin-top:18px;border-radius:12px;background:var(--btn);color:var(--btn-text);font-weight:600}
+.second{display:block;width:100%;min-height:48px;margin-top:8px;border-radius:12px;background:var(--soft);font-weight:600}
 .plain{display:block;width:100%;min-height:44px;margin-top:6px;background:none;color:var(--link)}
 .check{display:flex;gap:12px;align-items:center;min-height:48px;margin-top:14px}
 .check input{width:22px;height:22px;margin:0;accent-color:var(--btn)}
 .legend{display:grid;gap:6px;font-size:15px}
 .legend div{display:flex;gap:10px;align-items:center}
 
-.pin{display:grid;place-items:center;border-radius:50%;border:2px solid #fff;color:#fff;box-shadow:0 1px 4px rgba(0,0,0,.4)}
+.pin{--net:#56616c;display:grid;place-items:center;border-radius:50%;border:2px solid #fff;background:var(--net);color:#fff;font-weight:700;font-size:15px;line-height:1;box-shadow:0 1px 4px rgba(0,0,0,.4)}
 .pin svg{width:15px;height:15px;fill:currentColor;stroke:none}
-.pin.fast{background:var(--fast)}.pin.slow{background:var(--slow)}
-.pin.unknown{background:#fff;color:var(--unknown);border-color:var(--unknown)}
+.pin.malanka{--net:#0b7a43}.pin.evika{--net:#0b63b8}.pin.batteryfly{--net:#c2410c}.pin.forevo{--net:#7c3aed}.pin.zaryadka{--net:#be185d}
+.pin.slow,.pin.unknown{background:#fff;color:var(--net);border:3px solid var(--net)}
+.pin.unknown{border-style:dashed;border-width:2px}
 .pin.mine{border-radius:8px}
 .pin.active{outline:4px solid var(--btn)}
 .legend .pin{width:26px;height:26px;flex:none}
 .cluster{display:grid;place-items:center;border-radius:50%;background:#1d2630;color:#fff;border:2px solid #fff;font-weight:600;font-size:14px;box-shadow:0 1px 5px rgba(0,0,0,.4);font-variant-numeric:tabular-nums}
-.me{border-radius:50%;background:#1677d2;border:3px solid #fff;box-shadow:0 0 0 7px rgba(22,119,210,.25)}
+.me{display:grid;place-items:center;border-radius:50%;background:#14181c;color:#fff;border:3px solid #fff;box-shadow:0 0 0 6px rgba(20,24,28,.2),0 2px 8px rgba(0,0,0,.4)}
+.me svg{width:30px;height:30px;fill:currentColor;stroke:none}.me .glass{fill:#14181c}
 .maplibregl-control-container{display:none}
 </style>
 </head>
@@ -102,7 +104,7 @@ a{color:var(--link)}
   <div id="sheet-body"></div>
 </section>
 
-<script defer src="lib.js?v=3"></script>
-<script defer src="app.js?v=3"></script>
+<script defer src="lib.js?v=4"></script>
+<script defer src="app.js?v=4"></script>
 </body>
 </html>
