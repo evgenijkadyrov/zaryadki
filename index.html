@@ -7,7 +7,7 @@
 <meta name="robots" content="noindex">
 <link rel="icon" href="data:,">
 <script defer src="https://telegram.org/js/telegram-web-app.js"></script>
-<link rel="stylesheet" href="lib.css?v=12">
+<link rel="stylesheet" href="lib.css?v=13">
 <style>:root{
   --bg:var(--tg-theme-bg-color,#fff);--text:var(--tg-theme-text-color,#14181c);
   --hint:var(--tg-theme-hint-color,#6b7580);--soft:var(--tg-theme-secondary-bg-color,#eef1f4);
@@ -83,7 +83,7 @@ a{color:var(--link)}
 .pin.mine{border-radius:8px}
 .pin.active{outline:4px solid var(--btn)}
 .legend .pin{width:26px;height:26px;flex:none}
-.cluster{--net:#1d2630;display:grid;place-items:center;border-radius:50%;background:#fff;color:#fff;font-size:14px;box-shadow:0 1px 5px rgba(0,0,0,.4);font-variant-numeric:tabular-nums}
+.cluster{--net:#52657a;display:grid;place-items:center;border-radius:50%;background:#fff;color:#fff;font-size:14px;box-shadow:0 1px 5px rgba(0,0,0,.4);font-variant-numeric:tabular-nums}
 .cluster.malanka{--net:#0b7a43}.cluster.evika{--net:#0b63b8}.cluster.batteryfly{--net:#c2410c}.cluster.forevo{--net:#7c3aed}.cluster.zaryadka{--net:#be185d}
 .cluster i{position:absolute;inset:1px;border-radius:50%;background:conic-gradient(var(--net) var(--share),#cfd5db 0)}
 .cluster b{position:absolute;inset:5px;display:grid;place-items:center;border-radius:50%;background:var(--net);border:2px solid #fff;font-weight:600}
@@ -94,6 +94,10 @@ a{color:var(--link)}
 .me img{width:var(--car)!important;max-width:none!important;height:auto}
 @media (prefers-reduced-motion:reduce){.me::before,.me img{transition:none}}
 .maplibregl-control-container{display:none}
+/* карта всегда светлая, поэтому кнопки на ней светлые и в тёмной теме Telegram */
+.round,#count,#bar .chip:not([aria-pressed=true]){background:#fff;color:#26323d}
+.leaflet-container .leaflet-control-attribution{background:rgba(255,255,255,.85)!important;color:#56616c}
+.leaflet-control-attribution a{color:#1666b8}
 </style>
 </head>
 <body>
@@ -125,7 +129,7 @@ a{color:var(--link)}
   <div id="sheet-body"></div>
 </section>
 
-<script defer src="lib.js?v=12"></script>
-<script defer src="app.js?v=12"></script>
+<script defer src="lib.js?v=13"></script>
+<script defer src="app.js?v=13"></script>
 </body>
 </html>
