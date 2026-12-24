@@ -1,8 +1,9 @@
 # Карта зарядок для Telegram
 
-Личная карта зарядных станций Беларуси. Сервер не нужен, это три файла:
+Личная карта зарядных станций Беларуси. Сервер не нужен, это несколько файлов:
 
-- `index.html` — страница с картой;
+- `index.html`, `app.js` — страница с картой;
+- `lib.js`, `lib.css` — библиотеки карты, менять их не нужно;
 - `stations.geojson` — станции из OpenStreetMap;
 - `my.geojson` — ваши собственные точки.
 
@@ -48,4 +49,4 @@
 
 Выполните на overpass-turbo.eu тот же запрос, экспортируйте GeoJSON, переименуйте файл в `stations.geojson` и загрузите вместо старого.
 
-Данные: © участники OpenStreetMap, лицензия ODbL. Карта: Leaflet, Leaflet.markercluster.
+Данные: © участники OpenStreetMap, лицензия ODbL. Подложка: OpenFreeMap, OpenMapTiles. Адреса рядом со станциями: Nominatim. Библиотеки: Leaflet, Leaflet.markercluster, MapLibre GL JS.

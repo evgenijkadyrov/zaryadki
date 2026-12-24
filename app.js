@@ -1,0 +1,423 @@
+(() => {
+'use strict';
+const tg = window.Telegram && window.Telegram.WebApp;
+const inTg = !!(tg && tg.platform && tg.platform !== 'unknown');
+const $ = id => document.getElementById(id);
+const el = (tag, props = {}, ...kids) => {
+  const n = Object.assign(document.createElement(tag), props);
+  n.append(...kids.filter(k => k != null));
+  return n;
+};
+
+/* ---------- разбор данных OpenStreetMap ---------- */
+
+const PLUGS = [
+  ['ccs2', 'CCS2', ['type2_combo'], true],
+  ['gbt', 'GB/T', ['gb_dc', 'gb_ac', 'gbt'], true],
+  ['type2', 'Type 2', ['type2', 'type2_cable'], false],
+  ['chademo', 'CHAdeMO', ['chademo'], true],
+  ['ccs1', 'CCS1', ['type1_combo'], true],
+  ['type1', 'Type 1', ['type1'], false],
+  ['nacs', 'NACS', ['nacs'], false],
+  ['schuko', 'Бытовая розетка', ['schuko'], false],
+];
+const FILTER_PLUGS = ['ccs2', 'gbt', 'type2', 'chademo'];
+const plugName = id => PLUGS.find(p => p[0] === id)[1];
+
+const NETWORKS = [
+  ['Malanka', /malanka|маланка/i],
+  ['BatteryFly', /battery\s*fly/i],
+  ['Evika', /evi[kc]a|эвика/i],
+  ['forEVo', /for\s*evo/i],
+  ['Zaryadka', /^\s*(ооо\s*)?["«]?(zaryadka|зарядка)["»]?\s*$/i],
+  ['ISKRA', /iskra/i],
+  ['Белтелеком', /белтел[еэ]к[оа]м/i],
+  ['Malanka', /белоруснефть|belorusneft/i],
+];
+const NO_NETWORK = 'Сеть не указана';
+const OTHER = 'Другие';
+
+function network(t) {
+  for (const field of ['brand', 'network', 'name', 'operator']) {
+    const v = t[field];
+    if (!v) continue;
+    const hit = NETWORKS.find(([, re]) => re.test(v));
+    if (hit) return hit[0];
+  }
+  return t.brand || t.network || t.operator || NO_NETWORK;
+}
+
+// «50 kW», «50kW», «120», «50000» (ватты) → киловатты
+function kw(v) {
+  if (!v) return 0;
+  return Math.max(0, ...String(v).split(';').map(s => {
+    const n = parseFloat(s.replace(',', '.'));
+    if (!(n > 0)) return 0;
+    return n >= 1000 ? n / 1000 : n;
+  }));
+}
+
+function plugs(t) {
+  const out = [];
+  for (const [id, , keys, dc] of PLUGS) {
+    let found = false, qty = 0, power = 0;
+    for (const k of keys) {
+      const v = t['socket:' + k];
+      const p = kw(t['socket:' + k + ':output']);
+      if ((v && v !== 'no' && v !== '0') || p) found = true;
+      qty += parseInt(v, 10) || 0;
+      power = Math.max(power, p);
+    }
+    if (found) out.push({ id, qty, power, dc });
+  }
+  return out;
+}
+
+const NOT_FOR_CARS = /самокат|рефрижератор|рэфрыжэратар|электробус/i;
+const forCars = t =>
+  t.motorcar !== 'no' && t.access !== 'private' && t.access !== 'no' &&
+  !NOT_FOR_CARS.test((t.name || '') + ' ' + (t.description || ''));
+
+function station(f, mine) {
+  const t = f.properties || {};
+  const g = f.geometry;
+  if (!g || g.type !== 'Point' || !forCars(t)) return null;
+  const pl = plugs(t);
+  const power = Math.max(kw(t['charging_station:output']), ...pl.map(p => p.power), 0);
+  // GB/T без уточнения бывает и медленным, поэтому известная мощность важнее типа разъёма
+  const kind = power ? (power >= 43 ? 'fast' : 'slow') : !pl.length ? 'unknown' : pl.some(p => p.dc) ? 'fast' : 'slow';
+  return { lat: g.coordinates[1], lon: g.coordinates[0], t, mine, net: network(t), plugs: pl, power, kind };
+}
+
+/* ---------- состояние ---------- */
+
+const KEY = 'zaryadki-filter-v1';
+const fresh = () => ({ plugs: [], nets: [], power: 0, unknown: true });
+let filter = fresh();
+try { Object.assign(filter, JSON.parse(localStorage.getItem(KEY)) || {}); } catch (e) { /* первый запуск */ }
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(filter)); } catch (e) { /* хранилище закрыто */ } };
+
+let stations = [], mainNets = [], me = null, meMarker = null, active = null;
+const netGroup = s => mainNets.includes(s.net) || s.net === NO_NETWORK ? s.net : OTHER;
+
+function matches(s) {
+  if (filter.nets.length && !filter.nets.includes(netGroup(s))) return false;
+  if (filter.plugs.length) {
+    if (!s.plugs.length) { if (!filter.unknown) return false; }
+    else if (!s.plugs.some(p => filter.plugs.includes(p.id))) return false;
+  }
+  if (filter.power) {
+    if (!s.power) { if (!filter.unknown) return false; }
+    else if (s.power < filter.power) return false;
+  }
+  return true;
+}
+
+/* ---------- карта ---------- */
+
+const map = L.map('map', { zoomControl: false, maxZoom: 19 }).setView([53.7, 27.9], 7);
+map.attributionControl.setPrefix(false);
+
+const OSM_CREDIT = '© <a href="https://www.openstreetmap.org/copyright">Участники OpenStreetMap</a>';
+
+// Схема без рельефа и с русскими названиями
+function tidyStyle(style) {
+  style.layers = style.layers.filter(l => l.type !== 'raster' && l.id !== 'poi_transit' && !/^poi/.test(l.id));
+  delete style.sources.ne2_shaded;
+  for (const l of style.layers) {
+    const f = l.layout && l.layout['text-field'];
+    if (f && JSON.stringify(f).includes('"name')) l.layout['text-field'] = ['coalesce', ['get', 'name:ru'], ['get', 'name']];
+  }
+  return style;
+}
+
+// Схема светлая и в тёмной теме Telegram: так дороги читаются лучше
+async function drawBase() {
+  try {
+    const r = await fetch('https://tiles.openfreemap.org/styles/bright');
+    if (!r.ok) throw new Error('style ' + r.status);
+    const style = tidyStyle(await r.json());
+    L.maplibreGL({ style, attribution: `<a href="https://openfreemap.org">OpenFreeMap</a> © <a href="https://openmaptiles.org">OpenMapTiles</a> ${OSM_CREDIT}` }).addTo(map);
+  } catch (e) { // нет WebGL или сервис недоступен
+    console.warn(e);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: OSM_CREDIT }).addTo(map);
+  }
+}
+
+const BOLT = '<svg viewBox="0 0 24 24"><path d="M13 2 5 13.5h5L9.5 22 19 9.5h-5.5z"/></svg>';
+const icon = (s, on) => L.divIcon({ className: `pin ${s.kind}${s.mine ? ' mine' : ''}${on ? ' active' : ''}`, html: BOLT, iconSize: [30, 30] });
+const cluster = L.markerClusterGroup({
+  maxClusterRadius: 46, showCoverageOnHover: false,
+  iconCreateFunction: c => {
+    const n = c.getChildCount(), d = n < 10 ? 34 : n < 100 ? 40 : 48;
+    return L.divIcon({ className: 'cluster', html: String(n), iconSize: [d, d] });
+  },
+}).addTo(map);
+const own = L.layerGroup().addTo(map); // свои точки не прячем в группы
+
+function setActive(s) {
+  if (active) active.marker.setIcon(icon(active, false));
+  active = s;
+  if (s) s.marker.setIcon(icon(s, true));
+}
+
+function plural(n, one, few, many) {
+  const a = n % 100, b = n % 10;
+  return a > 10 && a < 15 ? many : b === 1 ? one : b > 1 && b < 5 ? few : many;
+}
+
+function render() {
+  const list = stations.filter(matches);
+  cluster.clearLayers();
+  own.clearLayers();
+  cluster.addLayers(list.filter(s => !s.mine).map(s => s.marker));
+  list.filter(s => s.mine).forEach(s => own.addLayer(s.marker));
+  // станции, которые прошли фильтр только потому, что данных о них нет, считаем отдельно
+  const vague = list.filter(s => (filter.plugs.length && !s.plugs.length) || (filter.power && !s.power)).length;
+  const sure = list.length - vague;
+  $('count').textContent = !list.length ? 'Ничего не найдено'
+    : `${sure} ${plural(sure, 'станция', 'станции', 'станций')}` + (vague ? ` и ${vague} без данных` : '');
+  const n = (filter.nets.length ? 1 : 0) + (filter.power ? 1 : 0) + (filter.unknown ? 0 : 1);
+  $('badge').hidden = !n;
+  $('badge').textContent = n;
+  for (const b of $('sockets').children) b.setAttribute('aria-pressed', filter.plugs.includes(b.dataset.id));
+  save();
+  return list.length;
+}
+
+const toggle = (arr, v) => arr.includes(v) ? arr.filter(x => x !== v) : [...arr, v];
+
+/* ---------- панель снизу ---------- */
+
+function openSheet(...nodes) {
+  $('sheet-body').replaceChildren(...nodes);
+  $('sheet').hidden = false;
+  $('sheet').scrollTop = 0;
+  if (inTg && tg.isVersionAtLeast('6.1')) tg.BackButton.show();
+}
+function closeSheet() {
+  $('sheet').hidden = true;
+  setActive(null);
+  if (inTg && tg.isVersionAtLeast('6.1')) tg.BackButton.hide();
+}
+
+function openUrl(url) {
+  if (inTg) tg.openLink(url); else window.open(url, '_blank', 'noopener');
+}
+
+function distance(s) {
+  if (!me) return '';
+  const km = map.distance(me, [s.lat, s.lon]) / 1000;
+  return km < 1 ? `${Math.round(km * 1000 / 50) * 50} м от вас` : `${km < 10 ? km.toFixed(1).replace('.', ',') : Math.round(km)} км от вас`;
+}
+
+const num = n => String(Math.round(n * 10) / 10).replace('.', ',');
+const httpUrl = v => { try { const u = new URL(v); return /^https?:$/.test(u.protocol) ? u.href : null; } catch (e) { return null; } };
+
+// дневная цена быстрой зарядки, evrace.by/operators на 24.12.2026
+const TARIFFS = { Malanka: '0,73', Evika: '0,72', forEVo: '0,73', BatteryFly: '0,65', Zaryadka: '0,73' };
+const PAYMENTS = [
+  [['payment:app', 'authentication:app'], 'приложение'],
+  [['payment:cards', 'payment:credit_cards', 'payment:debit_cards', 'payment:visa', 'payment:mastercard', 'payment:maestro'], 'карта'],
+  [['payment:contactless'], 'бесконтактно'],
+  [['payment:cash'], 'наличные'],
+];
+
+function hours(v) {
+  if (!v) return '';
+  if (v === '24/7') return 'Круглосуточно';
+  const days = { Mo: 'пн', Tu: 'вт', We: 'ср', Th: 'чт', Fr: 'пт', Sa: 'сб', Su: 'вс', PH: 'праздники', off: 'закрыто' };
+  return v.replace(/\b(Mo|Tu|We|Th|Fr|Sa|Su|PH|off)\b/g, d => days[d]).replace(/;\s*/g, ', ');
+}
+
+// Ближайший адрес: один запрос по нажатию на станцию, ответ запоминаем
+async function nearestAddress(s) {
+  const key = `addr:${s.lat.toFixed(5)},${s.lon.toFixed(5)}`;
+  try { const hit = localStorage.getItem(key); if (hit) return hit; } catch (e) { /* хранилище закрыто */ }
+  try {
+    const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&accept-language=ru&lat=${s.lat}&lon=${s.lon}`);
+    if (!r.ok) return '';
+    const a = (await r.json()).address || {};
+    const town = a.city || a.town || a.village || a.hamlet || a.municipality || a.county;
+    const text = [town, a.road && [a.road, a.house_number].filter(Boolean).join(', ')].filter(Boolean).join(', ');
+    if (text) try { localStorage.setItem(key, text); } catch (e) { /* не страшно */ }
+    return text;
+  } catch (e) { return ''; }
+}
+
+function showStation(s) {
+  setActive(s);
+  const t = s.t;
+  const title = s.net === NO_NETWORK ? (t.name || 'Зарядная станция') : s.net;
+  const addr = t['addr:full'] || [t['addr:city'], t['addr:street'], t['addr:housenumber']].filter(Boolean).join(', ');
+  const sub = [t.name !== title && t.name, t.ref && t.ref !== t.name && t.ref, distance(s)].filter(Boolean).join(' · ');
+  const nodes = [el('h2', { id: 'sheet-title', textContent: title })];
+  if (sub) nodes.push(el('p', { className: 'sub', textContent: sub }));
+
+  if (s.plugs.length) {
+    nodes.push(el('ul', { className: 'plugs' }, ...s.plugs.map(p => el('li', {},
+      el('b', { textContent: plugName(p.id) }),
+      el('span', { textContent: [p.qty > 1 && `${p.qty} шт.`, p.power && `${num(p.power)} кВт`].filter(Boolean).join(' · ') || 'мощность не указана' })))));
+  } else {
+    nodes.push(el('p', { className: 'note', textContent: s.power
+      ? `До ${num(s.power)} кВт. Разъёмы не указаны, проверьте в приложении сети.`
+      : 'Разъёмы и мощность не указаны, проверьте в приложении сети.' }));
+  }
+
+  nodes.push(el('button', { className: 'primary', textContent: 'Маршрут в Яндекс Картах',
+    onclick: () => openUrl(`https://yandex.ru/maps/?rtext=~${s.lat},${s.lon}&rtt=auto`) }));
+
+  const facts = [];
+  const add = (k, v) => v && facts.push(el('dt', { textContent: k }), el('dd', {}, v));
+  const place = el('dd', { textContent: addr || 'Определяю…' });
+  const placeName = el('dt', { textContent: addr ? 'Адрес' : 'Рядом' });
+  facts.push(placeName, place);
+  if (!addr) nearestAddress(s).then(a => { place.textContent = a || 'Адрес не найден'; });
+  if (s.power && s.plugs.length) add('Мощность', `до ${num(s.power)} кВт`);
+  const cap = parseInt(t.capacity, 10);
+  if (cap > 0 && cap < 100) add('Мест', String(cap));
+  add('Часы', hours(t.opening_hours) || 'Не указаны');
+  add('Доступ', { yes: 'Для всех', permissive: 'Для всех', customers: 'Только для клиентов' }[t.access]);
+  add('Цена', t.charge || (t.fee === 'no' ? 'Бесплатно' : null));
+  const tariff = TARIFFS[s.net];
+  if (tariff && t.fee !== 'no') add('Тариф сети', `${tariff} BYN за кВт·ч на быстрой зарядке днём. На 24.12.2026, уточните в приложении сети`);
+  add('Оплата', PAYMENTS.filter(([keys]) => keys.some(k => t[k] === 'yes')).map(([, l]) => l).join(', '));
+  add('Владелец', t.operator !== s.net && t.operator);
+  add('Стоянка', { yes: 'Платная', no: 'Бесплатная' }[t['parking:fee']]);
+  add('Под навесом', { yes: 'Да', no: 'Нет' }[t.covered]);
+  add('Этаж', t.level !== '0' && t.level);
+  const phone = t['contact:phone'] || t.phone || t['contact:mobile'];
+  if (phone) {
+    const first = phone.split(/[;,]/)[0].trim();
+    add('Телефон', el('a', { href: 'tel:' + first.replace(/[^+\d]/g, ''), textContent: first }));
+  }
+  const site = httpUrl(t['contact:website'] || t.website);
+  if (site) add('Сайт', el('a', { href: site, textContent: new URL(site).hostname, onclick: e => { e.preventDefault(); openUrl(site); } }));
+  add('Описание', t.description);
+  add('Работает с', t.start_date);
+  const lacks = [!s.plugs.length && 'разъёмов', !s.power && 'мощности', !t.opening_hours && 'часов работы'].filter(Boolean);
+  add('Данные', (s.mine ? 'Добавлена вами' : t.check_date ? `Проверены ${t.check_date.split('-').reverse().join('.')}` : 'OpenStreetMap, дата проверки не указана')
+    + (lacks.length ? `. Нет ${lacks.join(', ')}` : ''));
+  add('Координаты', `${s.lat.toFixed(5)}, ${s.lon.toFixed(5)}`);
+  nodes.push(el('dl', { className: 'facts' }, ...facts));
+
+  const id = t['@id'];
+  if (/^(node|way|relation)\/\d+$/.test(id || '')) nodes.push(el('button', { className: 'plain', textContent: 'Исправить в OpenStreetMap',
+    onclick: () => openUrl('https://www.openstreetmap.org/' + id) }));
+  openSheet(...nodes);
+  map.panInside([s.lat, s.lon], { paddingTopLeft: [40, 90], paddingBottomRight: [70, $('sheet').offsetHeight + 40] });
+}
+
+function chip(label, count, pressed, onclick) {
+  const b = el('button', { className: 'chip', type: 'button', onclick }, label);
+  if (count != null) b.append(el('small', { textContent: count }));
+  b.setAttribute('aria-pressed', pressed);
+  return b;
+}
+
+function showFilters() {
+  setActive(null);
+  const redraw = () => { const y = $('sheet').scrollTop; render(); showFilters(); $('sheet').scrollTop = y; };
+  const counts = {};
+  stations.forEach(s => { const g = netGroup(s); counts[g] = (counts[g] || 0) + 1; });
+  const nets = [...mainNets, OTHER, NO_NETWORK].filter(n => counts[n]);
+  const check = el('input', { type: 'checkbox', checked: filter.unknown, onchange: () => { filter.unknown = check.checked; redraw(); } });
+  const legend = (kind, text) => el('div', {}, el('span', { className: 'pin ' + kind, innerHTML: BOLT }), text);
+  openSheet(
+    el('h2', { id: 'sheet-title', textContent: 'Фильтры' }),
+    el('h3', { textContent: 'Сеть' }),
+    el('div', { className: 'chips' }, ...nets.map(n => chip(n, counts[n], filter.nets.includes(n), () => { filter.nets = toggle(filter.nets, n); redraw(); }))),
+    el('h3', { textContent: 'Мощность' }),
+    el('div', { className: 'chips' }, ...[[0, 'Любая'], [22, 'от 22 кВт'], [50, 'от 50 кВт'], [100, 'от 100 кВт']].map(([v, l]) =>
+      chip(l, null, filter.power === v, () => { filter.power = v; redraw(); }))),
+    el('label', { className: 'check' }, check, 'Показывать станции, где разъём или мощность не указаны'),
+    el('h3', { textContent: 'Обозначения' }),
+    el('div', { className: 'legend' }, legend('fast', 'Быстрая зарядка'), legend('slow', 'Медленная зарядка'), legend('unknown', 'Нет данных'), legend('slow mine', 'Квадрат: добавлена вами')),
+    el('button', { className: 'plain', textContent: 'Сбросить фильтры', onclick: () => { filter = fresh(); redraw(); } }),
+  );
+}
+
+/* ---------- местоположение ---------- */
+
+let toastTimer;
+function toast(text) {
+  $('toast').textContent = text;
+  $('toast').hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { $('toast').hidden = true; }, 4500);
+}
+
+function gotLocation(lat, lon) {
+  me = [lat, lon];
+  if (meMarker) meMarker.setLatLng(me);
+  else meMarker = L.marker(me, { icon: L.divIcon({ className: 'me', iconSize: [20, 20] }), interactive: false, zIndexOffset: 1000 }).addTo(map);
+  map.setView(me, Math.max(map.getZoom(), 13));
+}
+
+function locate() {
+  const lm = inTg && tg.isVersionAtLeast('8.0') && tg.LocationManager;
+  const browser = () => {
+    if (!navigator.geolocation) return toast('Местоположение на этом устройстве недоступно.');
+    navigator.geolocation.getCurrentPosition(
+      p => gotLocation(p.coords.latitude, p.coords.longitude),
+      () => toast('Не удалось определить местоположение. Разрешите доступ в настройках.'),
+      { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 });
+  };
+  if (!lm) return browser();
+  const ask = () => {
+    if (!lm.isLocationAvailable) return browser();
+    // настройки можно открыть только прямо по нажатию
+    if (lm.isAccessRequested && !lm.isAccessGranted) return lm.openSettings();
+    lm.getLocation(d => d ? gotLocation(d.latitude, d.longitude) : toast('Доступ к местоположению не разрешён. Нажмите кнопку ещё раз, чтобы открыть настройки.'));
+  };
+  if (lm.isInited) ask(); else lm.init(ask);
+}
+
+/* ---------- запуск ---------- */
+
+async function load(file, mine) {
+  const r = await fetch(file, { cache: 'no-cache' });
+  if (!r.ok) throw new Error(file + ' ' + r.status);
+  const d = await r.json();
+  return (d.features || []).map(f => station(f, mine)).filter(Boolean);
+}
+
+async function start() {
+  drawBase();
+  if (inTg) {
+    tg.ready();
+    tg.expand();
+    if (tg.isVersionAtLeast('7.7')) tg.disableVerticalSwipes();
+    if (tg.isVersionAtLeast('6.1')) tg.BackButton.onClick(closeSheet);
+  }
+  $('sockets').append(...FILTER_PLUGS.map(id => {
+    const b = chip(plugName(id), null, false, () => { filter.plugs = toggle(filter.plugs, id); render(); });
+    b.dataset.id = id;
+    return b;
+  }));
+  $('btn-filter').onclick = showFilters;
+  $('btn-locate').onclick = locate;
+  $('sheet-close').onclick = closeSheet;
+  map.on('click', closeSheet);
+
+  $('count').textContent = 'Загружаю станции…';
+  const [main, mine] = await Promise.allSettled([load('stations.geojson', false), load('my.geojson', true)]);
+  stations = [...(main.value || []), ...(mine.value || [])];
+  if (main.status === 'rejected') { console.error(main.reason); toast('Не удалось загрузить stations.geojson. Проверьте, что файл лежит рядом с index.html.'); }
+  if (mine.status === 'rejected') { console.error(mine.reason); toast('Ошибка в my.geojson: свои точки не показаны.'); }
+
+  const counts = {};
+  stations.forEach(s => { counts[s.net] = (counts[s.net] || 0) + 1; });
+  const top = NETWORKS.map(n => n[0]).filter((n, i, a) => a.indexOf(n) === i && counts[n]);
+  mainNets = top.sort((a, b) => counts[b] - counts[a]);
+  filter.nets = filter.nets.filter(n => mainNets.includes(n) || n === OTHER || n === NO_NETWORK);
+  filter.plugs = filter.plugs.filter(p => FILTER_PLUGS.includes(p));
+
+  for (const s of stations) {
+    s.marker = L.marker([s.lat, s.lon], { icon: icon(s, false), title: s.net });
+    s.marker.on('click', () => showStation(s));
+  }
+  render();
+}
+start();
+})();
