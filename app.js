@@ -241,13 +241,13 @@ const PAYMENTS = [
   [['payment:cash'], 'наличные'],
 ];
 
-// Страницы сетей: установленное приложение открывается сразу (forEVo) или кнопкой «Открыть» в магазине.
+// Страницы сетей: установленное приложение открывается сразу (forEVo, на iPhone ещё Evika) или кнопкой «Открыть» в магазине.
 // Приложения Malanka в App Store нет, на iPhone работает её веб-версия.
 const play = id => 'https://play.google.com/store/apps/details?id=' + id;
 const appStore = id => 'https://apps.apple.com/app/id' + id;
 const APPS = {
   Malanka: { android: play('by.belorusneft.malankaplus'), ios: 'https://malankaplus.belorusneft.by/' },
-  Evika: { android: play('by.evika.beltel'), ios: appStore('6741567456') },
+  Evika: { android: play('by.evika.beltel'), ios: 'https://evika.app/' },
   BatteryFly: { android: play('by.batteryfly.ev_charging'), ios: appStore('6477299707') },
   forEVo: { android: 'https://web.forevo.by/dl/v1/map', ios: 'https://web.forevo.by/dl/v1/map' },
   Zaryadka: { android: play('by.zaryadka.main'), ios: appStore('6479671415') },
