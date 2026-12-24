@@ -293,11 +293,11 @@ const PAYMENTS = [
 ];
 
 // Страницы сетей: установленное приложение открывается сразу (forEVo, на iPhone ещё Evika) или кнопкой «Открыть» в магазине.
-// У остальных прямых ссылок нет: на iPhone open.html запускает команду с именем сети из приложения «Команды».
+// Malanka на iPhone работает только как сайт. У BatteryFly и Zaryadka прямых ссылок нет: на iPhone open.html запускает команду с именем сети из приложения «Команды».
 const play = id => 'https://play.google.com/store/apps/details?id=' + id;
 const command = name => new URL('open.html?app=' + name, location.href).href;
 const APPS = {
-  Malanka: { android: play('by.belorusneft.malankaplus'), ios: command('Malanka') },
+  Malanka: { android: play('by.belorusneft.malankaplus'), ios: 'https://malankaplus.belorusneft.by/', web: true },
   Evika: { android: play('by.evika.beltel'), ios: 'https://evika.app/' },
   BatteryFly: { android: play('by.batteryfly.ev_charging'), ios: command('BatteryFly') },
   forEVo: { android: 'https://web.forevo.by/dl/v1/map', ios: 'https://web.forevo.by/dl/v1/map' },
@@ -349,7 +349,7 @@ function showStation(s) {
   nodes.push(el('button', { className: 'primary', textContent: 'Маршрут в Яндекс Картах',
     onclick: () => route(s) }));
   const app = APPS[s.net];
-  if (app) nodes.push(el('button', { className: 'second', textContent: `Приложение ${s.net}`, onclick: () => openUrl(app[onApple ? 'ios' : 'android']) }));
+  if (app) nodes.push(el('button', { className: 'second', textContent: app.web && onApple ? `Сайт ${s.net}` : `Приложение ${s.net}`, onclick: () => openUrl(app[onApple ? 'ios' : 'android']) }));
 
   // точка ближе 30 метров скорее всего та же самая
   const spare = nearestFast([s.lat, s.lon], 8, s).filter(({ m }) => m > 30 && m < 30000).slice(0, 3);
