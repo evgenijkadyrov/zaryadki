@@ -471,21 +471,23 @@ function gotLocation(lat, lon, done) {
   if (done) done(); else map.setView(me, Math.max(map.getZoom(), 13));
 }
 
-function locate(done) {
+// auto: запрос при открытии, без сообщений об ошибках
+function locate(done, auto) {
+  const fail = text => { if (!auto) toast(text); };
   const lm = inTg && tg.isVersionAtLeast('8.0') && tg.LocationManager;
   const browser = () => {
-    if (!navigator.geolocation) return toast('Местоположение на этом устройстве недоступно.');
+    if (!navigator.geolocation) return fail('Местоположение на этом устройстве недоступно.');
     navigator.geolocation.getCurrentPosition(
       p => gotLocation(p.coords.latitude, p.coords.longitude, done),
-      () => toast('Не удалось определить местоположение. Разрешите доступ в настройках.'),
+      () => fail('Не удалось определить местоположение. Разрешите доступ в настройках.'),
       { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 });
   };
   if (!lm) return browser();
   const ask = () => {
     if (!lm.isLocationAvailable) return browser();
     // настройки можно открыть только прямо по нажатию
-    if (lm.isAccessRequested && !lm.isAccessGranted) return lm.openSettings();
-    lm.getLocation(d => d ? gotLocation(d.latitude, d.longitude, done) : toast('Доступ к местоположению не разрешён. Нажмите кнопку ещё раз, чтобы открыть настройки.'));
+    if (lm.isAccessRequested && !lm.isAccessGranted) return auto ? undefined : lm.openSettings();
+    lm.getLocation(d => d ? gotLocation(d.latitude, d.longitude, done) : fail('Доступ к местоположению не разрешён. Нажмите кнопку ещё раз, чтобы открыть настройки.'));
   };
   if (lm.isInited) ask(); else lm.init(ask);
 }
@@ -512,6 +514,11 @@ async function start() {
     b.dataset.id = id;
     return b;
   }));
+  // сразу показываем, где я, но не сдвигаем карту, если её уже трогают
+  let touched = false;
+  document.addEventListener('pointerdown', () => { touched = true; }, { once: true, capture: true });
+  locate(() => { if (!touched) map.setView(me, 13); }, true);
+
   $('btn-filter').onclick = showFilters;
   $('btn-locate').onclick = () => locate();
   $('btn-near').onclick = showNearest;
