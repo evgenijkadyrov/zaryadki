@@ -391,12 +391,26 @@ function toast(text) {
   toastTimer = setTimeout(() => { $('toast').hidden = true; }, 4500);
 }
 
-const CAR = '<svg viewBox="0 0 24 24"><path d="M2 16.2v-3.4c0-.9.6-1.6 1.5-1.8l2.6-.6 2.3-3.1c.5-.7 1.3-1.1 2.2-1.1h3.6c.8 0 1.6.4 2.1 1l2.7 3.2 1.6.4c.9.2 1.4 1 1.4 1.8v3.6c0 .6-.4 1-1 1h-.9a2.6 2.6 0 0 1-5.2 0H9.1a2.6 2.6 0 0 1-5.2 0H3a1 1 0 0 1-1-1z"/><path class="glass" d="M8.2 10.3 9.8 8.200c.2-.3.500-.4.8-.4h1v2.500zM13 7.800h1.200c.3 0 .6.1.8.4l1.800 2.100H13z"/><circle class="glass" cx="6.500" cy="17.200" r="1.100"/><circle class="glass" cx="17.500" cy="17.200" r="1.100"/></svg>';
+const CAR = '<img src="car.webp" alt="" draggable="false">';
+
+// Машина растёт вместе с картой: 44 пикселя на карте страны, 150 на уровне двора
+const CAR_SIZES = [[8, 44], [11, 54], [13, 66], [15, 88], [17, 118], [19, 150]];
+function carSize(zoom) {
+  const i = CAR_SIZES.findIndex(([z]) => zoom <= z);
+  if (i === 0) return CAR_SIZES[0][1];
+  if (i < 0) return CAR_SIZES[CAR_SIZES.length - 1][1];
+  const [z0, a] = CAR_SIZES[i - 1], [z1, b] = CAR_SIZES[i];
+  return a + (b - a) * (zoom - z0) / (z1 - z0);
+}
+const fitCar = zoom => $('map').style.setProperty('--car', carSize(zoom) + 'px');
+map.on('zoomanim', e => fitCar(e.zoom));
+map.on('zoom zoomend', () => fitCar(map.getZoom()));
+fitCar(map.getZoom());
 
 function gotLocation(lat, lon) {
   me = [lat, lon];
   if (meMarker) meMarker.setLatLng(me);
-  else meMarker = L.marker(me, { icon: L.divIcon({ className: 'me', html: CAR, iconSize: [46, 46] }), interactive: false, zIndexOffset: 1000 }).addTo(map);
+  else meMarker = L.marker(me, { icon: L.divIcon({ className: 'me', html: CAR, iconSize: [0, 0] }), interactive: false, zIndexOffset: 1000 }).addTo(map);
   map.setView(me, Math.max(map.getZoom(), 13));
 }
 

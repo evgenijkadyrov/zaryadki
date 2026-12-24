@@ -7,7 +7,7 @@
 <meta name="robots" content="noindex">
 <link rel="icon" href="data:,">
 <script defer src="https://telegram.org/js/telegram-web-app.js"></script>
-<link rel="stylesheet" href="lib.css?v=4">
+<link rel="stylesheet" href="lib.css?v=5">
 <style>:root{
   --bg:var(--tg-theme-bg-color,#fff);--text:var(--tg-theme-text-color,#14181c);
   --hint:var(--tg-theme-hint-color,#6b7580);--soft:var(--tg-theme-secondary-bg-color,#eef1f4);
@@ -74,8 +74,10 @@ a{color:var(--link)}
 .pin.active{outline:4px solid var(--btn)}
 .legend .pin{width:26px;height:26px;flex:none}
 .cluster{display:grid;place-items:center;border-radius:50%;background:#1d2630;color:#fff;border:2px solid #fff;font-weight:600;font-size:14px;box-shadow:0 1px 5px rgba(0,0,0,.4);font-variant-numeric:tabular-nums}
-.me{display:grid;place-items:center;border-radius:50%;background:#14181c;color:#fff;border:3px solid #fff;box-shadow:0 0 0 6px rgba(20,24,28,.2),0 2px 8px rgba(0,0,0,.4)}
-.me svg{width:30px;height:30px;fill:currentColor;stroke:none}.me .glass{fill:#14181c}
+.me::before,.me img{position:absolute;left:0;top:0;transform:translate(-50%,-50%);transition:width .25s}
+.me::before{content:"";width:calc(var(--car)*1.12);aspect-ratio:1.9;margin-top:calc(var(--car)*.2);border-radius:50%;background:radial-gradient(closest-side,rgba(22,119,210,.5),rgba(22,119,210,.28) 70%,transparent)}
+.me img{width:var(--car)!important;max-width:none!important;height:auto}
+@media (prefers-reduced-motion:reduce){.me::before,.me img{transition:none}}
 .maplibregl-control-container{display:none}
 </style>
 </head>
@@ -104,7 +106,7 @@ a{color:var(--link)}
   <div id="sheet-body"></div>
 </section>
 
-<script defer src="lib.js?v=4"></script>
-<script defer src="app.js?v=4"></script>
+<script defer src="lib.js?v=5"></script>
+<script defer src="app.js?v=5"></script>
 </body>
 </html>
