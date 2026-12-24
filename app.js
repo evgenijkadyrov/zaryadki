@@ -296,8 +296,11 @@ function showStation(s) {
   add('Описание', t.description);
   add('Работает с', t.start_date);
   const lacks = [!s.plugs.length && 'разъёмов', !s.power && 'мощности', !t.opening_hours && 'часов работы'].filter(Boolean);
-  add('Данные', (s.mine ? 'Добавлена вами' : t.check_date ? `Проверены ${t.check_date.split('-').reverse().join('.')}` : 'OpenStreetMap, дата проверки не указана')
-    + (lacks.length ? `. Нет ${lacks.join(', ')}` : ''));
+  const dateStr = t.check_date && !t.check_date.startsWith('1983') ? t.check_date.split('-').reverse().join('.') : '';
+  const source = s.mine ? 'Добавлена вами'
+    : t.data_source === 'evrace' ? `Каталог EVRACE${dateStr ? `, обновлено ${dateStr}` : ''}`
+    : t.check_date ? `OpenStreetMap, проверены ${dateStr}` : 'OpenStreetMap, дата проверки не указана';
+  add('Данные', source + (lacks.length ? `. Нет ${lacks.join(', ')}` : ''));
   add('Координаты', `${s.lat.toFixed(5)}, ${s.lon.toFixed(5)}`);
   nodes.push(el('dl', { className: 'facts' }, ...facts));
 

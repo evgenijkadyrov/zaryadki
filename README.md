@@ -49,4 +49,4 @@
 
 Выполните на overpass-turbo.eu тот же запрос, экспортируйте GeoJSON, переименуйте файл в `stations.geojson` и загрузите вместо старого.
 
-Данные: © участники OpenStreetMap, лицензия ODbL. Подложка: OpenFreeMap, OpenMapTiles. Адреса рядом со станциями: Nominatim. Библиотеки: Leaflet, Leaflet.markercluster, MapLibre GL JS.
+Данные: EVRACE (использовано с устного согласия, формальное соглашение будет оформлено отдельно) и © участники OpenStreetMap, лицензия ODbL. Подложка: OpenFreeMap, OpenMapTiles. Адреса рядом со станциями: Nominatim. Библиотеки: Leaflet, Leaflet.markercluster, MapLibre GL JS.
