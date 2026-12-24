@@ -126,6 +126,9 @@ function matches(s) {
 /* ---------- карта ---------- */
 
 const map = L.map('map', { zoomControl: false, maxZoom: 19 }).setView([53.7, 27.9], 7);
+// открываемся там, где были в прошлый раз, пока ищем новое место
+const PLACE = 'zaryadki-place', NEAR_ZOOM = 14;
+try { const p = JSON.parse(localStorage.getItem(PLACE)); if (p) map.setView(p, NEAR_ZOOM, { animate: false }); } catch (e) { /* первый запуск */ }
 map.attributionControl.setPrefix(false);
 
 const OSM_CREDIT = '© <a href="https://www.openstreetmap.org/copyright">Участники OpenStreetMap</a>';
@@ -466,9 +469,10 @@ fitCar(map.getZoom());
 
 function gotLocation(lat, lon, done) {
   me = [lat, lon];
+  try { localStorage.setItem(PLACE, JSON.stringify(me)); } catch (e) { /* хранилище закрыто */ }
   if (meMarker) meMarker.setLatLng(me);
   else meMarker = L.marker(me, { icon: L.divIcon({ className: 'me', html: CAR, iconSize: [0, 0] }), interactive: false, zIndexOffset: 1000 }).addTo(map);
-  if (done) done(); else map.setView(me, Math.max(map.getZoom(), 13));
+  if (done) done(); else map.setView(me, Math.max(map.getZoom(), NEAR_ZOOM));
 }
 
 // auto: запрос при открытии, без сообщений об ошибках
@@ -517,7 +521,7 @@ async function start() {
   // сразу показываем, где я, но не сдвигаем карту, если её уже трогают
   let touched = false;
   document.addEventListener('pointerdown', () => { touched = true; }, { once: true, capture: true });
-  locate(() => { if (!touched) map.setView(me, 13); }, true);
+  locate(() => { if (!touched) map.setView(me, NEAR_ZOOM, { animate: false }); }, true);
 
   $('btn-filter').onclick = showFilters;
   $('btn-locate').onclick = () => locate();
